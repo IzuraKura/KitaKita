@@ -21,60 +21,100 @@ const db = new sqlite3.Database('./kitakita.db', (err) => {
     }
 });
 
-// Create Tables with proper relationships
-function createTables() {
-    db.run(`CREATE TABLE IF NOT EXISTS inventory (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        category TEXT,
-        price REAL,
-        cost REAL,
-        stock INTEGER,
-        trackStock INTEGER
-    )`);
+// Seed default admin account if no users exist yet
+async function seedDefaultAdmin() {
+    const defaultAdminUser = process.env.DEFAULT_ADMIN_USER || 'admin';
+    const defaultAdminPass = process.env.DEFAULT_ADMIN_PASS || 'admin123';
 
-    db.run(`CREATE TABLE IF NOT EXISTS category_limits (
-        category TEXT PRIMARY KEY,
-        max_capacity INTEGER NOT NULL DEFAULT 100
-    )`, (err) => {
+    db.get(`SELECT COUNT(*) AS count FROM users`, [], async (err, row) => {
         if (err) {
-            console.error('Error creating category_limits table:', err.message);
-        } else {
-            db.run(
-                `INSERT OR IGNORE INTO category_limits (category, max_capacity) VALUES ('default', 100)`,
-                (seedErr) => {
-                    if (seedErr) console.error('Error seeding default category limit:', seedErr.message);
-                }
-            );
+            console.error('Error checking users table for seed:', err.message);
+            return;
+        }
+        if (row && row.count === 0) {
+            try {
+                const hashedPassword = await bcrypt.hash(defaultAdminPass, 10);
+                db.run(
+                    `INSERT OR IGNORE INTO users (id, full_name, username, password, role, balance)
+                     VALUES (?, ?, ?, ?, ?, ?)`,
+                    ['admin-default', 'Store Admin', defaultAdminUser, hashedPassword, 'admin', 0],
+                    (insertErr) => {
+                        if (insertErr) {
+                            console.error('Error seeding default admin:', insertErr.message);
+                        } else {
+                            console.log(`Default admin seeded -> username: "${defaultAdminUser}" (change via Settings later)`);
+                        }
+                    }
+                );
+            } catch (hashErr) {
+                console.error('Error hashing default admin password:', hashErr.message);
+            }
         }
     });
+}
 
-    db.run(`CREATE TABLE IF NOT EXISTS users (
-        id TEXT PRIMARY KEY,
-        full_name TEXT NOT NULL,
-        username TEXT UNIQUE NOT NULL,
-        password TEXT NOT NULL,
-        role TEXT DEFAULT 'customer',
-        balance REAL DEFAULT 0
-    )`);
+// Create Tables with proper relationships
+function createTables() {
+    db.serialize(() => {
+        db.run(`CREATE TABLE IF NOT EXISTS inventory (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            category TEXT,
+            price REAL,
+            cost REAL,
+            stock INTEGER,
+            trackStock INTEGER
+        )`);
 
-    db.run(`CREATE TABLE IF NOT EXISTS sales (
-        id TEXT PRIMARY KEY,
-        timestamp TEXT,
-        revenue REAL,
-        profit REAL,
-        userId TEXT,
-        items TEXT,
-        FOREIGN KEY(userId) REFERENCES users(id)
-    )`);
+        db.run(`CREATE TABLE IF NOT EXISTS category_limits (
+            category TEXT PRIMARY KEY,
+            max_capacity INTEGER NOT NULL DEFAULT 100
+        )`, (err) => {
+            if (err) {
+                console.error('Error creating category_limits table:', err.message);
+            } else {
+                db.run(
+                    `INSERT OR IGNORE INTO category_limits (category, max_capacity) VALUES ('default', 100)`,
+                    (seedErr) => {
+                        if (seedErr) console.error('Error seeding default category limit:', seedErr.message);
+                    }
+                );
+            }
+        });
 
-    db.run(`CREATE TABLE IF NOT EXISTS daily_history (
-        dayNumber INTEGER PRIMARY KEY,
-        date TEXT,
-        totalSalesCount INTEGER,
-        revenue REAL,
-        profit REAL
-    )`);
+        db.run(`CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY,
+            full_name TEXT NOT NULL,
+            username TEXT UNIQUE NOT NULL,
+            password TEXT NOT NULL,
+            role TEXT DEFAULT 'customer',
+            balance REAL DEFAULT 0
+        )`, (err) => {
+            if (err) {
+                console.error('Error creating users table:', err.message);
+            } else {
+                seedDefaultAdmin();
+            }
+        });
+
+        db.run(`CREATE TABLE IF NOT EXISTS sales (
+            id TEXT PRIMARY KEY,
+            timestamp TEXT,
+            revenue REAL,
+            profit REAL,
+            userId TEXT,
+            items TEXT,
+            FOREIGN KEY(userId) REFERENCES users(id)
+        )`);
+
+        db.run(`CREATE TABLE IF NOT EXISTS daily_history (
+            dayNumber INTEGER PRIMARY KEY,
+            date TEXT,
+            totalSalesCount INTEGER,
+            revenue REAL,
+            profit REAL
+        )`);
+    });
 }
 
 // ==========================================

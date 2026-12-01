@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KitaKita — Customer Portal</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+<body class="customer-page-body">
+    <header class="customer-topbar">
+        <div class="customer-topbar-inner">
+            <div class="customer-brand">
+                <span class="customer-logo">Kita<span>Kita</span></span>
+                <span class="customer-badge">Customer Portal</span>
+            </div>
+
+            <div class="customer-topbar-actions">
+                <span id="customer-header-user" class="customer-user-pill">Loading...</span>
+                <button type="button" id="customer-refresh-btn" class="customer-btn-secondary">
+                    Refresh
+                </button>
+                <button type="button" id="customer-logout-btn" class="customer-btn-danger">
+                    Sign Out
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="customer-container">
+        <!-- Welcome & Account Summary -->
+        <section class="customer-welcome-row">
+            <div>
+                <h1 id="customer-welcome-title">Welcome back</h1>
+                <p id="customer-welcome-sub">View your current store tab balance and itemized purchase history.</p>
+            </div>
+        </section>
+
+        <!-- Summary Cards -->
+        <section class="customer-stats-grid" aria-label="Account Summary">
+            <article class="customer-stat-card customer-stat-highlight">
+                <span class="customer-stat-label">Outstanding Tab Balance</span>
+                <div id="customer-balance-value" class="customer-stat-value">₱0.00</div>
+                <span id="customer-balance-status" class="customer-stat-note">Checking balance...</span>
+            </article>
+
+            <article class="customer-stat-card">
+                <span class="customer-stat-label">Recorded Transactions</span>
+                <div id="customer-tx-count" class="customer-stat-value">0</div>
+                <span class="customer-stat-note">Total orders linked to your account</span>
+            </article>
+
+            <article class="customer-stat-card">
+                <span class="customer-stat-label">Total Purchased</span>
+                <div id="customer-total-spent" class="customer-stat-value">₱0.00</div>
+                <span class="customer-stat-note">Cumulative item total across history</span>
+            </article>
+        </section>
+
+        <!-- Purchase & Tab History -->
+        <section class="customer-history-panel" aria-label="Purchase History">
+            <div class="customer-history-header">
+                <div>
+                    <h2>Purchase &amp; Tab History</h2>
+                    <p>Itemized transactions charged or recorded on your account.</p>
+                </div>
+
+                <div class="customer-history-controls">
+                    <input
+                        type="search"
+                        id="customer-search-input"
+                        class="customer-search-input"
+                        placeholder="Search item name or receipt ID..."
+                        aria-label="Search transactions"
+                    />
+                </div>
+            </div>
+
+            <div id="customer-status-banner" class="customer-status-banner" role="status" aria-live="polite"></div>
+
+            <div id="customer-history-list" class="customer-history-list">
+                <!-- Populated dynamically by customer.js -->
+            </div>
+        </section>
+    </main>
+
+    <script src="customer.js"></script>
+</body>
+</html>
