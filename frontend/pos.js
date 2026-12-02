@@ -5,6 +5,7 @@
 const API_INVENTORY = 'http://localhost:3000/api/inventory';
 const API_SALES = 'http://localhost:3000/api/sales';
 const API_USERS = 'http://localhost:3000/api/users';
+const API_HISTORY = 'http://localhost:3000/api/daily-history';
 
 let cart = [];
 let activePOSCategory = 'all';
@@ -39,6 +40,7 @@ function showToast(message, type = 'success') {
 /* --- Global Initialization --- */
 document.addEventListener('DOMContentLoaded', () => {
     initSidebar();
+    initEndDayControls();
     if (document.getElementById('pos-product-grid')) {
         initPOSPage();
     }
@@ -53,6 +55,76 @@ function initSidebar() {
             sidebar.classList.toggle('collapsed');
         });
     }
+}
+
+/* --- End-Of-Day System --- */
+function initEndDayControls() {
+    const endDayBtn = document.getElementById('end-day-btn');
+    const modal = document.getElementById('end-day-modal');
+    const cancelBtn = document.getElementById('cancel-end-day-btn');
+    const confirmBtn = document.getElementById('confirm-end-day-btn');
+
+    if (!endDayBtn || !modal || !cancelBtn || !confirmBtn) return;
+
+    endDayBtn.addEventListener('click', () => modal.classList.add('active'));
+    cancelBtn.addEventListener('click', () => modal.classList.remove('active'));
+
+    modal.addEventListener('click', (e) => {
+        if (e.target === modal) modal.classList.remove('active');
+    });
+
+    confirmBtn.addEventListener('click', async () => {
+        confirmBtn.disabled = true;
+        try {
+            const [salesRes, historyRes] = await Promise.all([
+                fetch(API_SALES),
+                fetch(API_HISTORY)
+            ]);
+
+            const salesJson = await salesRes.json().catch(() => ({}));
+            const historyJson = await historyRes.json().catch(() => ({}));
+
+            const currentSales = salesJson.data || [];
+            const dailyHistory = historyJson.data || [];
+
+            if (currentSales.length === 0) {
+                showToast('No sales recorded today to summarize!', 'warning');
+                modal.classList.remove('active');
+                return;
+            }
+
+            const totalRevenue = currentSales.reduce((sum, s) => sum + Number(s.revenue || 0), 0);
+            const totalProfit = currentSales.reduce((sum, s) => sum + Number(s.profit || 0), 0);
+
+            const dayRecord = {
+                dayNumber: dailyHistory.length + 1,
+                date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+                totalSalesCount: currentSales.length,
+                revenue: totalRevenue,
+                profit: totalProfit
+            };
+
+            const saveRes = await fetch(API_HISTORY, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(dayRecord)
+            });
+            if (!saveRes.ok) throw new Error('Failed to archive daily history.');
+
+            const clearRes = await fetch(`${API_SALES}/clear`, {
+                method: 'DELETE'
+            });
+            if (!clearRes.ok) throw new Error('Failed to reset active sales.');
+
+            modal.classList.remove('active');
+            showToast(`Day #${dayRecord.dayNumber} closed! ${peso(totalRevenue)} archived.`, 'success');
+        } catch (error) {
+            console.error('Error closing day:', error);
+            showToast('Failed to close day on server.', 'danger');
+        } finally {
+            confirmBtn.disabled = false;
+        }
+    });
 }
 
 /* --- Fetch Helpers from SQLite --- */

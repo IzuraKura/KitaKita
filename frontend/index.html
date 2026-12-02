@@ -123,7 +123,7 @@
     <div class="modal-overlay" id="end-day-modal">
         <div class="card modal-card" style="max-width: 420px; text-align: center;">
             <div class="card-header" style="justify-content: center; border: none; padding-bottom: 0;">
-                <h3 class="text-danger">⚠️ Close Daily Register?</h3>
+                <h3 class="text-danger">Close Daily Register?</h3>
             </div>
             <p class="text-muted" style="margin: 16px 0;">
                 This will summarize today's revenue, archive today's transactions into daily history, and reset your active register for the next business day.
@@ -135,7 +135,24 @@
         </div>
     </div>
 
+    <div class="modal-overlay" id="confirm-modal">
+        <div class="card modal-card" style="max-width: 400px; text-align: center;">
+            <div class="card-header" style="justify-content: space-between; align-items: center;">
+                <h3 id="confirm-modal-title">Confirm Action</h3>
+                <button type="button" class="btn-icon" id="confirm-modal-close" aria-label="Close modal">&times;</button>
+            </div>
+            <p class="text-muted" id="confirm-modal-message" style="margin: 16px 0;">
+                Are you sure you want to proceed?
+            </p>
+            <div style="display: flex; gap: 12px; justify-content: center;">
+                <button type="button" class="btn-secondary" id="confirm-modal-cancel">Cancel</button>
+                <button type="button" class="btn-primary" id="confirm-modal-ok">Confirm</button>
+            </div>
+        </div>
+    </div>
+
     <script src="format.js"></script>
+    <script src="auth.js"></script>
     <script src="index.js"></script>
 </body>
 </html>

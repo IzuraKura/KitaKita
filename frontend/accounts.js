@@ -95,6 +95,11 @@ async function initAccountsPage() {
     const cancelPaymentBtn = document.getElementById('cancel-payment-modal-btn');
     const paymentForm = document.getElementById('payment-form');
 
+    const resetModal = document.getElementById('reset-password-modal');
+    const closeResetBtn = document.getElementById('close-reset-password-btn');
+    const cancelResetBtn = document.getElementById('cancel-reset-password-btn');
+    const resetForm = document.getElementById('reset-password-form');
+
     const searchInput = document.getElementById('account-search');
 
     // Modal toggles for Registration
@@ -116,6 +121,15 @@ async function initAccountsPage() {
 
     if (closePaymentBtn) closePaymentBtn.addEventListener('click', closePaymentModal);
     if (cancelPaymentBtn) cancelPaymentBtn.addEventListener('click', closePaymentModal);
+
+    // Modal toggles for Reset Password
+    const closeResetModal = () => {
+        resetModal?.classList.remove('active');
+        resetForm?.reset();
+    };
+
+    if (closeResetBtn) closeResetBtn.addEventListener('click', closeResetModal);
+    if (cancelResetBtn) cancelResetBtn.addEventListener('click', closeResetModal);
 
     // Handle New Account Registration (KK-XXXX ID, 0 initial balance, [lastname]123 fallback password)
     if (accountForm) {
@@ -201,6 +215,41 @@ async function initAccountsPage() {
         });
     }
 
+    // Handle Password Reset
+    if (resetForm) {
+        resetForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const userId = document.getElementById('reset-account-id')?.value || '';
+            const customPassword = document.getElementById('reset-new-password')?.value.trim() || '';
+            const user = cachedUsers.find(u => u.id === userId);
+            if (!user) return;
+
+            const lastNamePart = String(user.full_name || '').trim().split(/\s+/).pop() || 'user';
+            const fallbackPassword = `${lastNamePart.toLowerCase().replace(/[^a-z0-9]/g, '')}123`;
+            const newPassword = customPassword || fallbackPassword;
+
+            try {
+                const response = await fetch(`${API_USERS}/${encodeURIComponent(userId)}/reset-password`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ password: newPassword })
+                });
+
+                const result = await response.json().catch(() => ({}));
+                if (response.ok && result.message === 'success') {
+                    showToast(`Password reset for ${user.full_name} (${user.id}) to "${newPassword}"`, 'success');
+                    closeResetModal();
+                } else {
+                    showToast(result.error || 'Failed to reset password.', 'danger');
+                }
+            } catch (error) {
+                console.error('Error resetting password:', error);
+                showToast('Server error while resetting password.', 'danger');
+            }
+        });
+    }
+
     if (searchInput) {
         searchInput.addEventListener('input', renderAccountsTable);
     }
@@ -259,6 +308,10 @@ async function renderAccountsTable() {
                         onmouseover="this.style.opacity='0.9'" onmouseout="this.style.opacity='1'">
                         Settle / Pay
                     </button>
+                    <button type="button" onclick="openResetPasswordModal('${safeId}', '${safeName}')"
+                        style="background-color: #2b2f40; color: #f2f3f5; border: 1px solid rgba(255,255,255,0.12); padding: 6px 10px; font-size: 0.85rem; font-weight: 550; border-radius: 6px; cursor: pointer; white-space: nowrap;">
+                        Reset Pass
+                    </button>
                     <button class="btn-icon text-danger" onclick="deleteAccount('${safeId}')" title="Delete Account">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                     </button>
@@ -276,6 +329,17 @@ function openPaymentModal(id, name, currentBalance) {
     document.getElementById('pay-account-label').textContent = `Account: ${name}`;
     document.getElementById('pay-account-balance-display').textContent = `Current Balance (Utang): ${peso(currentBalance)}`;
     document.getElementById('pay-amount').value = '';
+
+    modal.classList.add('active');
+}
+
+function openResetPasswordModal(id, name) {
+    const modal = document.getElementById('reset-password-modal');
+    if (!modal) return;
+
+    document.getElementById('reset-account-id').value = id;
+    document.getElementById('reset-account-label').textContent = `Account: ${name} (${id})`;
+    document.getElementById('reset-new-password').value = '';
 
     modal.classList.add('active');
 }
@@ -307,4 +371,5 @@ async function deleteAccount(id) {
 
 // Attach globally for inline HTML template triggers
 window.openPaymentModal = openPaymentModal;
+window.openResetPasswordModal = openResetPasswordModal;
 window.deleteAccount = deleteAccount;

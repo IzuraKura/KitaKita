@@ -38,6 +38,20 @@
                     <span class="link-text">Analytics</span>
                 </a>
             </nav>
+            <div class="sidebar-footer">
+                <button type="button" id="theme-toggle" class="btn-secondary sidebar-footer-btn">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+                    <span class="sidebar-btn-label">Theme Switch</span>
+                </button>
+                <button type="button" id="end-day-btn" class="btn-secondary sidebar-footer-btn sidebar-end-day-btn">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+                    <span class="sidebar-btn-label">End Day</span>
+                </button>
+                <button type="button" id="sign-out-btn" class="btn-secondary sidebar-footer-btn sidebar-sign-out-btn">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                    <span class="sidebar-btn-label">Sign Out</span>
+                </button>
+            </div>
         </aside>
 
         <!-- Main Content Area -->
@@ -140,6 +154,31 @@
         </div>
     </div>
 
+    <!-- Reset Password Modal -->
+    <div class="modal-overlay" id="reset-password-modal">
+        <div class="card modal-card" style="max-width: 400px;">
+            <div class="modal-header">
+                <h3>Reset Password</h3>
+                <button type="button" class="btn-icon" id="close-reset-password-btn">✕</button>
+            </div>
+            <form id="reset-password-form" style="display: flex; flex-direction: column; gap: 16px; margin-top: 16px;">
+                <input type="hidden" id="reset-account-id">
+                <div>
+                    <label class="text-muted" style="font-size: 0.85rem; display: block; margin-bottom: 4px;" id="reset-account-label">Account</label>
+                    <div class="text-muted" style="font-size: 0.85rem;" id="reset-account-sub">Leave blank to use [lastname]123</div>
+                </div>
+                <div>
+                    <label class="text-muted" style="font-size: 0.85rem; display: block; margin-bottom: 6px;">New Password</label>
+                    <input type="password" id="reset-new-password" class="form-control" placeholder="Enter new password">
+                </div>
+                <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px;">
+                    <button type="button" class="btn-secondary" id="cancel-reset-password-btn">Cancel</button>
+                    <button type="submit" class="btn-primary">Save Password</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <div class="modal-overlay" id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
         <div class="card modal-card confirm-modal-card">
             <div class="modal-header">
@@ -157,8 +196,9 @@
             </div>
         </div>
     </div>
-
+    
     <script src="format.js"></script>
+    <script src="auth.js"></script>
     <script src="accounts.js"></script>
 </body>
 </html>

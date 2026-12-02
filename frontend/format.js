@@ -76,3 +76,148 @@ function confirmModal({
 }
 
 window.confirmModal = confirmModal;
+
+(function () {
+    const END_DAY_API_BASE = 'http://localhost:3000/api';
+
+    function endDayToast(message, type = 'success') {
+        if (typeof window.showToast === 'function') {
+            window.showToast(message, type);
+            return;
+        }
+
+        let container = document.getElementById('toast-container');
+        if (!container) {
+            container = document.createElement('div');
+            container.id = 'toast-container';
+            container.className = 'toast-container';
+            document.body.appendChild(container);
+        }
+
+        const toast = document.createElement('div');
+        toast.className = `toast toast-${type}`;
+        toast.innerHTML = `<span>${message}</span>`;
+        container.appendChild(toast);
+
+        setTimeout(() => toast.classList.add('show'), 10);
+        setTimeout(() => {
+            toast.classList.remove('show');
+            setTimeout(() => toast.remove(), 250);
+        }, 3000);
+    }
+
+    function ensureEndDayModal() {
+        let modal = document.getElementById('end-day-modal');
+        if (modal) return modal;
+
+        modal = document.createElement('div');
+        modal.className = 'modal-overlay';
+        modal.id = 'end-day-modal';
+        modal.innerHTML = `
+            <div class="card modal-card" style="max-width: 420px; text-align: center;">
+                <div class="card-header" style="justify-content: center; border: none; padding-bottom: 0;">
+                    <h3 class="text-danger">Close Daily Register?</h3>
+                </div>
+                <p class="text-muted" style="margin: 16px 0;">
+                    This will summarize today's revenue, archive today's transactions into daily history, and reset your active register for the next business day.
+                </p>
+                <div style="display: flex; gap: 12px; justify-content: center;">
+                    <button type="button" class="btn-secondary" id="cancel-end-day-btn">Cancel</button>
+                    <button type="button" class="btn-primary" id="confirm-end-day-btn" style="background: var(--danger);">Yes, Close Business Day</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+        return modal;
+    }
+
+    async function closeBusinessDay(modal) {
+        const confirmBtn = document.getElementById('confirm-end-day-btn');
+        if (confirmBtn) confirmBtn.disabled = true;
+
+        try {
+            const [salesRes, historyRes] = await Promise.all([
+                fetch(`${END_DAY_API_BASE}/sales`),
+                fetch(`${END_DAY_API_BASE}/daily-history`)
+            ]);
+
+            const salesJson = await salesRes.json().catch(() => ({}));
+            const historyJson = await historyRes.json().catch(() => ({}));
+
+            const currentSales = salesJson.data || [];
+            const dailyHistory = historyJson.data || [];
+
+            if (currentSales.length === 0) {
+                endDayToast('No sales recorded today to summarize!', 'warning');
+                modal.classList.remove('active');
+                return;
+            }
+
+            const totalRevenue = currentSales.reduce((sum, s) => sum + Number(s.revenue || 0), 0);
+            const totalProfit = currentSales.reduce((sum, s) => sum + Number(s.profit || 0), 0);
+
+            const dayRecord = {
+                dayNumber: dailyHistory.length + 1,
+                date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+                totalSalesCount: currentSales.length,
+                revenue: totalRevenue,
+                profit: totalProfit
+            };
+
+            const saveRes = await fetch(`${END_DAY_API_BASE}/daily-history`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(dayRecord)
+            });
+            if (!saveRes.ok) throw new Error('Failed to archive daily history.');
+
+            const clearRes = await fetch(`${END_DAY_API_BASE}/sales/clear`, {
+                method: 'DELETE'
+            });
+            if (!clearRes.ok) throw new Error('Failed to reset active sales.');
+
+            modal.classList.remove('active');
+            endDayToast(`Day #${dayRecord.dayNumber} closed! ${peso(totalRevenue)} archived.`, 'success');
+
+            if (typeof window.initDashboard === 'function' && document.getElementById('revenueChart')) {
+                window.initDashboard();
+            }
+        } catch (err) {
+            console.error('Error closing day:', err);
+            endDayToast('Failed to close day on server.', 'danger');
+        } finally {
+            if (confirmBtn) confirmBtn.disabled = false;
+        }
+    }
+
+    function initSharedEndDay() {
+        const endDayBtn = document.getElementById('end-day-btn');
+        if (!endDayBtn || endDayBtn.dataset.endDayBound === 'true') return;
+        endDayBtn.dataset.endDayBound = 'true';
+
+        const modal = ensureEndDayModal();
+        const cancelBtn = document.getElementById('cancel-end-day-btn');
+        const confirmBtn = document.getElementById('confirm-end-day-btn');
+
+        endDayBtn.addEventListener('click', () => {
+            modal.classList.add('active');
+        });
+
+        cancelBtn?.addEventListener('click', () => {
+            modal.classList.remove('active');
+        });
+
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) {
+                modal.classList.remove('active');
+            }
+        });
+
+        confirmBtn?.addEventListener('click', () => {
+            closeBusinessDay(modal);
+        });
+    }
+
+    document.addEventListener('DOMContentLoaded', initSharedEndDay);
+    window.initSharedEndDay = initSharedEndDay;
+})();

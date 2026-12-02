@@ -9,7 +9,7 @@ const PORT = 3000;
 // Middleware
 app.use(express.json());
 app.use(cors());
-app.use(express.static('public'));
+app.use(express.static('frontend'));
 
 // Connect to SQLite database file
 const db = new sqlite3.Database('./kitakita.db', (err) => {
@@ -342,6 +342,31 @@ app.post('/api/login', (req, res) => {
             }
         });
     });
+});
+
+// Reset a user's password (hashes new password with bcrypt)
+app.post('/api/users/:id/reset-password', async (req, res) => {
+    const { id } = req.params;
+    const newPassword = String(req.body?.password || '').trim();
+
+    if (!newPassword || newPassword.length < 4) {
+        return res.status(400).json({ error: "Password must be at least 4 characters." });
+    }
+
+    try {
+        const hashedPassword = await bcrypt.hash(newPassword, 10);
+        const sql = `UPDATE users SET password = ? WHERE id = ?`;
+
+        db.run(sql, [hashedPassword, id], function (err) {
+            if (err) return res.status(500).json({ error: err.message });
+            if (this.changes === 0) {
+                return res.status(404).json({ error: "Account not found." });
+            }
+            res.json({ message: "success", id: id });
+        });
+    } catch (err) {
+        res.status(500).json({ error: "Server error hashing password." });
+    }
 });
 
 // Update user tab balance (Utang adjustment / payment)

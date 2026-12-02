@@ -35,9 +35,21 @@ function getSessionUser() {
     }
 }
 
-function signOut() {
+async function signOut() {
+    const confirmed = typeof window.confirmModal === 'function'
+        ? await window.confirmModal({
+            title: 'Sign Out',
+            message: 'Are you sure you want to sign out of your customer account?',
+            confirmText: 'Sign Out',
+            cancelText: 'Cancel',
+            danger: true
+        })
+        : window.confirm('Are you sure you want to sign out?');
+
+    if (!confirmed) return;
+
     localStorage.removeItem(SESSION_STORAGE_KEY);
-    window.location.href = 'login.html';
+    window.location.replace('login.html');
 }
 
 function setBanner(message, type = '') {
@@ -240,4 +252,11 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('customer-search-input').addEventListener('input', applySearchFilter);
 
     loadCustomerData();
+});
+
+window.addEventListener('pageshow', () => {
+    const sessionUser = getSessionUser();
+    if (!sessionUser || !sessionUser.id) {
+        window.location.replace('login.html');
+    }
 });
