@@ -6,13 +6,26 @@ const submitBtn = document.getElementById('login-submit-btn');
 const statusBox = document.getElementById('login-status');
 
 function showStatus(message, type = 'error') {
+    if (!statusBox) return;
     statusBox.textContent = message;
     statusBox.className = `login-status-box ${type}`;
 }
 
 function clearStatus() {
+    if (!statusBox) return;
     statusBox.textContent = '';
     statusBox.className = 'login-status-box';
+}
+
+function getActiveSession() {
+    try {
+        const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return parsed && parsed.id ? parsed : null;
+    } catch {
+        return null;
+    }
 }
 
 function resolveRedirectTarget(user) {
@@ -21,6 +34,18 @@ function resolveRedirectTarget(user) {
         return 'customer.html';
     }
     return 'index.html';
+}
+
+function redirectIfAuthenticated() {
+    const session = getActiveSession();
+    if (!session) return false;
+
+    const targetPage = resolveRedirectTarget(session);
+    const currentFile = window.location.pathname.split('/').pop() || '';
+    if (currentFile !== targetPage) {
+        window.location.replace(targetPage);
+    }
+    return true;
 }
 
 function persistSession(user) {
@@ -37,93 +62,79 @@ function persistSession(user) {
     return normalizedUser;
 }
 
-async function authenticateUser(username, password) {
-    try {
-        const loginRes = await fetch(`${API_BASE}/login`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, password })
-        });
+async function authenticateUser(identifier, password) {
+    const res = await fetch(`${API_BASE}/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            username: identifier,
+            identifier,
+            password
+        })
+    });
 
-        if (loginRes.ok) {
-            const payload = await loginRes.json();
-            const userObj = payload.user || payload.data || payload;
-            if (userObj && (userObj.id || userObj.username || userObj.role)) {
-                return userObj;
-            }
-        }
-
-        if (loginRes.status === 401 || loginRes.status === 403) {
-            const errPayload = await loginRes.json().catch(() => ({}));
-            throw new Error(errPayload.message || 'Invalid username or password.');
-        }
-    } catch (err) {
-        if (
-            err.message === 'Invalid username or password.' ||
-            err.message.toLowerCase().includes('invalid') ||
-            err.message.toLowerCase().includes('incorrect')
-        ) {
-            throw err;
-        }
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        throw new Error(payload.error || payload.message || 'Invalid name/ID or password.');
     }
 
-    const usersRes = await fetch(`${API_BASE}/users`);
-    if (!usersRes.ok) {
-        throw new Error('Unable to reach authentication service.');
+    const userObj = payload.user || payload.data || payload;
+    if (!userObj || (!userObj.id && !userObj.username && !userObj.full_name)) {
+        throw new Error('Invalid authentication response from server.');
     }
 
-    const usersJson = await usersRes.json();
-    const usersList = Array.isArray(usersJson.data)
-        ? usersJson.data
-        : (Array.isArray(usersJson) ? usersJson : []);
-
-    const needle = username.trim().toLowerCase();
-    const matched = usersList.find(u => String(u.username ?? '').toLowerCase() === needle);
-
-    if (!matched) {
-        throw new Error('Account not found. Check your username.');
-    }
-
-    const storedPassword = matched.password ?? null;
-    if (storedPassword !== null && String(storedPassword) !== password) {
-        throw new Error('Incorrect password.');
-    }
-
-    return matched;
+    return userObj;
 }
 
-loginForm.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    clearStatus();
+document.addEventListener('DOMContentLoaded', () => {
+    redirectIfAuthenticated();
+});
 
-    const username = document.getElementById('username').value.trim();
-    const password = document.getElementById('password').value;
-
-    if (!username) {
-        showStatus('Please enter your username.', 'error');
-        return;
-    }
-
-    if (!password) {
-        showStatus('Please enter your password.', 'error');
-        return;
-    }
-
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Signing in...';
-
-    try {
-        const authenticatedUser = await authenticateUser(username, password);
-        const savedSession = persistSession(authenticatedUser);
-        const targetPage = resolveRedirectTarget(savedSession);
-
-        showStatus(`Welcome back, ${savedSession.name}. Redirecting...`, 'success');
-        setTimeout(() => {
-            window.location.href = targetPage;
-        }, 400);
-    } catch (error) {
-        showStatus(error.message || 'Sign-in failed. Please try again.', 'error');
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Sign In';
+window.addEventListener('pageshow', (event) => {
+    if (event.persisted) {
+        redirectIfAuthenticated();
     }
 });
+
+if (loginForm) {
+    loginForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        clearStatus();
+
+        const identifierInput = document.getElementById('username') || document.getElementById('identifier');
+        const identifier = identifierInput ? identifierInput.value.trim() : '';
+        const password = document.getElementById('password')?.value || '';
+
+        if (!identifier) {
+            showStatus('Please enter your name or account ID.', 'error');
+            return;
+        }
+
+        if (!password) {
+            showStatus('Please enter your password.', 'error');
+            return;
+        }
+
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Signing in...';
+        }
+
+        try {
+            const authenticatedUser = await authenticateUser(identifier, password);
+            const savedSession = persistSession(authenticatedUser);
+            const targetPage = resolveRedirectTarget(savedSession);
+
+            showStatus(`Welcome back, ${savedSession.name}. Redirecting...`, 'success');
+            setTimeout(() => {
+                window.location.replace(targetPage);
+            }, 300);
+        } catch (error) {
+            showStatus(error.message || 'Sign-in failed. Please try again.', 'error');
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Sign In';
+            }
+        }
+    });
+}

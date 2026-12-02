@@ -117,6 +117,27 @@ function createTables() {
     });
 }
 
+// Generate next sequential KK-XXXX ID
+function getNextAccountId(callback) {
+    db.all(`SELECT id FROM users WHERE id GLOB 'KK-[0-9]*'`, [], (err, rows) => {
+        if (err) return callback(err);
+
+        let maxNum = 0;
+        for (const row of rows || []) {
+            const match = /^KK-(\d+)$/.exec(String(row.id || '').trim());
+            if (match) {
+                const num = Number.parseInt(match[1], 10);
+                if (Number.isFinite(num) && num > maxNum) {
+                    maxNum = num;
+                }
+            }
+        }
+
+        const nextId = `KK-${String(maxNum + 1).padStart(4, '0')}`;
+        callback(null, nextId);
+    });
+}
+
 // ==========================================
 // 1. INVENTORY API ROUTES
 // ==========================================
@@ -222,47 +243,94 @@ app.post('/api/category-limits', (req, res) => {
 
 // Get all users (for admin management)
 app.get('/api/users', (req, res) => {
-    const sql = `SELECT id, full_name, username, role, balance FROM users ORDER BY full_name ASC`;
+    const sql = `SELECT id, full_name, username, role, balance FROM users ORDER BY id ASC`;
     db.all(sql, [], (err, rows) => {
         if (err) return res.status(500).json({ error: err.message });
         res.json({ message: "success", data: rows });
     });
 });
 
-// Register a new user or customer account with hashed password
-app.post('/api/register', async (req, res) => {
-    const { id, full_name, username, password, role, balance } = req.body;
-    
-    try {
-        const hashedPassword = await bcrypt.hash(password, 10);
-        const sql = `INSERT INTO users (id, full_name, username, password, role, balance) 
-                     VALUES (?, ?, ?, ?, ?, ?)`;
-        const params = [id, full_name, username, hashedPassword, role || 'customer', balance || 0];
+// Register a new customer account with sequential KK-XXXX ID, zero balance, and [lastname]123 fallback password
+app.post('/api/register', (req, res) => {
+    const { first_name, middle_name, last_name, full_name, password, role } = req.body;
 
-        db.run(sql, params, function (err) {
-            if (err) {
-                return res.status(400).json({ error: "Username already exists or invalid data." });
-            }
-            res.json({ message: "success", id: id });
-        });
-    } catch (e) {
-        res.status(500).json({ error: "Server error hashing password." });
+    const cleanFirst = String(first_name || '').trim();
+    const cleanMiddle = String(middle_name || '').trim();
+    const cleanLast = String(last_name || '').trim();
+
+    const assembledName = [cleanFirst, cleanMiddle, cleanLast].filter(Boolean).join(' ');
+    const finalFullName = String(full_name || assembledName || '').trim();
+    const surnameForPassword = (
+        cleanLast ||
+        finalFullName.split(/\s+/).filter(Boolean).pop() ||
+        'user'
+    )
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, '');
+
+    if (!finalFullName) {
+        return res.status(400).json({ error: "Name is required." });
     }
+
+    const rawPassword = typeof password === 'string' ? password.trim() : '';
+    const finalPassword = rawPassword.length > 0 ? rawPassword : `${surnameForPassword}123`;
+    const accountRole = role === 'admin' ? 'admin' : 'customer';
+
+    getNextAccountId(async (idErr, nextId) => {
+        if (idErr) {
+            return res.status(500).json({ error: "Failed to generate account ID." });
+        }
+
+        try {
+            const hashedPassword = await bcrypt.hash(finalPassword, 10);
+            const internalKey = nextId;
+            const sql = `INSERT INTO users (id, full_name, username, password, role, balance) 
+                         VALUES (?, ?, ?, ?, ?, ?)`;
+            const params = [nextId, finalFullName, internalKey, hashedPassword, accountRole, 0];
+
+            db.run(sql, params, function (err) {
+                if (err) {
+                    return res.status(400).json({ error: "Could not create account." });
+                }
+                res.json({
+                    message: "success",
+                    id: nextId,
+                    full_name: finalFullName,
+                    balance: 0,
+                    usedDefaultPassword: rawPassword.length === 0
+                });
+            });
+        } catch (e) {
+            res.status(500).json({ error: "Server error hashing password." });
+        }
+    });
 });
 
-// User Login Route
+// User Login Route (supports full_name, account ID like KK-0001, or username)
 app.post('/api/login', (req, res) => {
-    const { username, password } = req.body;
-    const sql = `SELECT * FROM users WHERE username = ?`;
+    const { username, identifier, password } = req.body;
+    const loginInput = String(identifier ?? username ?? '').trim();
 
-    db.get(sql, [username], async (err, user) => {
+    if (!loginInput || typeof password !== 'string') {
+        return res.status(401).json({ error: "Invalid credentials." });
+    }
+
+    const sql = `
+        SELECT * FROM users
+        WHERE LOWER(username) = LOWER(?)
+           OR LOWER(id) = LOWER(?)
+           OR LOWER(full_name) = LOWER(?)
+        LIMIT 1
+    `;
+
+    db.get(sql, [loginInput, loginInput, loginInput], async (err, user) => {
         if (err) return res.status(500).json({ error: err.message });
-        if (!user) return res.status(401).json({ error: "Invalid username or password." });
+        if (!user) return res.status(401).json({ error: "Invalid name/ID or password." });
 
         const isPasswordValid = await bcrypt.compare(password, user.password);
-        if (!isPasswordValid) return res.status(401).json({ error: "Invalid username or password." });
+        if (!isPasswordValid) return res.status(401).json({ error: "Invalid name/ID or password." });
 
-        // Send back user details (exclude password hash)
         res.json({
             message: "success",
             user: {

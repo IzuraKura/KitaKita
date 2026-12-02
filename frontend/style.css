@@ -138,6 +138,75 @@ body {
   box-shadow: 3px 3px 0px var(--shadow-color);
 }
 
+.sidebar-footer {
+    margin-top: auto;
+    padding: 12px 12px 12px 0; /* Flushes buttons to the left edge; change 0 to match .nav-menu left padding if desired */
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.sidebar-footer-btn {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    text-align: left;
+    gap: 10px;
+    padding: 10px 12px;
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+.sidebar-footer-btn svg {
+    flex-shrink: 0;
+}
+
+.sidebar-btn-label {
+    flex: 1;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sidebar-end-day-btn {
+    border-color: var(--danger);
+    color: var(--danger);
+}
+
+.sidebar-sign-out-btn {
+    border-color: var(--border);
+}
+
+/* Collapsed sidebar states */
+.sidebar.collapsed .sidebar-footer,
+.sidebar.is-collapsed .sidebar-footer,
+.sidebar[data-collapsed="true"] .sidebar-footer {
+    align-items: flex-start;
+    padding: 12px 8px 12px 0;
+}
+
+.sidebar.collapsed .sidebar-footer-btn,
+.sidebar.is-collapsed .sidebar-footer-btn,
+.sidebar[data-collapsed="true"] .sidebar-footer-btn {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+    gap: 0;
+}
+
+.sidebar.collapsed .sidebar-btn-label,
+.sidebar.is-collapsed .sidebar-btn-label,
+.sidebar[data-collapsed="true"] .sidebar-btn-label {
+    display: none;
+}
+
 /* ==========================================================================
 3. MAIN CONTENT LAYOUT
    ========================================================================== */

@@ -92,12 +92,20 @@
             </div>
             <form id="account-form" style="display: flex; flex-direction: column; gap: 16px; margin-top: 16px;">
                 <div>
-                    <label class="text-muted" style="font-size: 0.85rem; display: block; margin-bottom: 6px;">Customer / Employee Name</label>
-                    <input type="text" id="acc-name" class="form-control" required placeholder="e.g., Juan Dela Cruz">
+                    <label class="text-muted" style="font-size: 0.85rem; display: block; margin-bottom: 6px;">First Name</label>
+                    <input type="text" id="acc-first-name" class="form-control" required placeholder="e.g., Juan">
                 </div>
                 <div>
-                    <label class="text-muted" style="font-size: 0.85rem; display: block; margin-bottom: 6px;">Initial Balance / Utang (₱)</label>
-                    <input type="number" id="acc-balance" class="form-control" value="0" step="0.01">
+                    <label class="text-muted" style="font-size: 0.85rem; display: block; margin-bottom: 6px;">Middle Name (Optional)</label>
+                    <input type="text" id="acc-middle-name" class="form-control" placeholder="e.g., Santos">
+                </div>
+                <div>
+                    <label class="text-muted" style="font-size: 0.85rem; display: block; margin-bottom: 6px;">Last Name</label>
+                    <input type="text" id="acc-last-name" class="form-control" required placeholder="e.g., Dela Cruz">
+                </div>
+                <div>
+                    <label class="text-muted" style="font-size: 0.85rem; display: block; margin-bottom: 6px;">Password (Optional)</label>
+                    <input type="password" id="acc-password" class="form-control" placeholder="Enter password">
                 </div>
                 <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px;">
                     <button type="button" class="btn-secondary" id="cancel-account-modal-btn">Cancel</button>
@@ -131,6 +139,7 @@
             </form>
         </div>
     </div>
+
     <div class="modal-overlay" id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
         <div class="card modal-card confirm-modal-card">
             <div class="modal-header">
@@ -148,23 +157,7 @@
             </div>
         </div>
     </div>
-    <div class="modal-overlay" id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
-        <div class="card modal-card confirm-modal-card">
-            <div class="modal-header">
-                <h3 id="confirm-modal-title">Confirm Action</h3>
-                <button type="button" class="btn-icon" id="confirm-modal-close" aria-label="Close">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                </button>
-            </div>
-            <div class="confirm-modal-body">
-                <p id="confirm-modal-message" class="text-muted">Are you sure you want to continue?</p>
-            </div>
-            <div class="modal-actions">
-                <button type="button" class="btn-secondary" id="confirm-modal-cancel">Cancel</button>
-                <button type="button" class="btn-primary" id="confirm-modal-ok">Confirm</button>
-            </div>
-        </div>
-    </div>
+
     <script src="format.js"></script>
     <script src="accounts.js"></script>
 </body>

@@ -230,3 +230,13 @@ function setupEndDayControls(nextDayNumber, currentSales) {
         }
     };
 }
+
+// Sign Out Handler
+
+const signOutBtn = document.getElementById('sign-out-btn');
+if (signOutBtn) {
+    signOutBtn.addEventListener('click', () => {
+        localStorage.removeItem('kitakita_session_user');
+        window.location.href = 'login.html';
+    });
+}
