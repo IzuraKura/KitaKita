@@ -114,6 +114,48 @@ function createTables() {
             revenue REAL,
             profit REAL
         )`);
+
+        db.run(`CREATE TABLE IF NOT EXISTS customer_ledger (
+            id TEXT PRIMARY KEY,
+            userId TEXT NOT NULL,
+            type TEXT NOT NULL,
+            amount REAL NOT NULL,
+            balanceAfter REAL,
+            timestamp TEXT NOT NULL,
+            items TEXT,
+            note TEXT,
+            FOREIGN KEY(userId) REFERENCES users(id)
+        )`, (err) => {
+            if (err) {
+                console.error('Error creating customer_ledger table:', err.message);
+            } else {
+                db.all(`SELECT * FROM sales WHERE userId IS NOT NULL AND userId != ''`, [], (sErr, rows) => {
+                    if (sErr || !Array.isArray(rows)) return;
+                    for (const sale of rows) {
+                        db.run(
+                            `INSERT OR IGNORE INTO customer_ledger (id, userId, type, amount, balanceAfter, timestamp, items, note)
+                             VALUES (?, ?, 'charge', ?, NULL, ?, ?, 'POS Tab Charge')`,
+                            [
+                                `CHG-${sale.id}`,
+                                sale.userId,
+                                Number(sale.revenue) || 0,
+                                sale.timestamp || new Date().toISOString(),
+                                sale.items || '[]'
+                            ]
+                        );
+                    }
+                });
+            }
+        });
+
+        db.run(`CREATE TABLE IF NOT EXISTS shift_meta (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            lastClearedAt TEXT
+        )`, (err) => {
+            if (!err) {
+                db.run(`INSERT OR IGNORE INTO shift_meta (id, lastClearedAt) VALUES (1, NULL)`);
+            }
+        });
     });
 }
 
@@ -173,7 +215,7 @@ app.post('/api/inventory', (req, res) => {
 app.delete('/api/inventory/:id', (req, res) => {
     const { id } = req.params;
     const sql = `DELETE FROM inventory WHERE id = ?`;
-    
+
     db.run(sql, [id], function (err) {
         if (err) return res.status(500).json({ error: err.message });
         res.json({ message: "success" });
@@ -369,14 +411,71 @@ app.post('/api/users/:id/reset-password', async (req, res) => {
     }
 });
 
-// Update user tab balance (Utang adjustment / payment)
+// Customer self-service password change (verifies current password with bcrypt)
+app.post('/api/users/:id/change-password', (req, res) => {
+    const { id } = req.params;
+    const currentPassword = String(req.body?.currentPassword || '');
+    const newPassword = String(req.body?.newPassword || '').trim();
+
+    if (!currentPassword || !newPassword) {
+        return res.status(400).json({ error: "Current password and new password are required." });
+    }
+
+    if (newPassword.length < 4) {
+        return res.status(400).json({ error: "New password must be at least 4 characters." });
+    }
+
+    db.get(`SELECT id, password FROM users WHERE id = ?`, [id], async (err, user) => {
+        if (err) return res.status(500).json({ error: err.message });
+        if (!user) return res.status(404).json({ error: "Account not found." });
+
+        const matches = await bcrypt.compare(currentPassword, user.password);
+        if (!matches) {
+            return res.status(401).json({ error: "Current password is incorrect." });
+        }
+
+        try {
+            const hashed = await bcrypt.hash(newPassword, 10);
+            db.run(`UPDATE users SET password = ? WHERE id = ?`, [hashed, id], function (updateErr) {
+                if (updateErr) return res.status(500).json({ error: updateErr.message });
+                res.json({ message: "success" });
+            });
+        } catch (hashErr) {
+            res.status(500).json({ error: "Failed to hash new password." });
+        }
+    });
+});
+
+// Update user tab balance (Utang adjustment / payment) & log payment in customer_ledger
 app.post('/api/users/balance', (req, res) => {
     const { id, balance } = req.body;
-    const sql = `UPDATE users SET balance = ? WHERE id = ?`;
-    
-    db.run(sql, [balance, id], function (err) {
-        if (err) return res.status(500).json({ error: err.message });
-        res.json({ message: "success" });
+    const numericBalance = Number(balance);
+
+    if (!id || !Number.isFinite(numericBalance) || numericBalance < 0) {
+        return res.status(400).json({ error: "Invalid user ID or balance." });
+    }
+
+    db.get(`SELECT id, balance FROM users WHERE id = ?`, [id], (getErr, existingUser) => {
+        if (getErr) return res.status(500).json({ error: getErr.message });
+        if (!existingUser) return res.status(404).json({ error: "User not found." });
+
+        const prevBalance = Number(existingUser.balance) || 0;
+        const delta = prevBalance - numericBalance;
+
+        db.run(`UPDATE users SET balance = ? WHERE id = ?`, [numericBalance, id], function (err) {
+            if (err) return res.status(500).json({ error: err.message });
+
+            if (delta > 0.0001) {
+                const ledgerId = `PAY-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+                db.run(
+                    `INSERT INTO customer_ledger (id, userId, type, amount, balanceAfter, timestamp, items, note)
+                     VALUES (?, ?, 'payment', ?, ?, ?, '[]', 'Tab Payment / Settlement')`,
+                    [ledgerId, id, delta, numericBalance, new Date().toISOString()]
+                );
+            }
+
+            res.json({ message: "success", id, balance: numericBalance });
+        });
     });
 });
 
@@ -387,6 +486,30 @@ app.delete('/api/users/:id', (req, res) => {
     db.run(sql, [id], function (err) {
         if (err) return res.status(500).json({ error: err.message });
         res.json({ message: "success" });
+    });
+});
+
+// Get persistent customer ledger (charges + payments, survives End Day)
+app.get('/api/users/:id/ledger', (req, res) => {
+    const { id } = req.params;
+    const sql = `SELECT * FROM customer_ledger WHERE userId = ? ORDER BY timestamp DESC`;
+    db.all(sql, [id], (err, rows) => {
+        if (err) {
+            return db.all(`SELECT * FROM sales WHERE userId = ? ORDER BY timestamp DESC`, [id], (sErr, sRows) => {
+                if (sErr) return res.status(500).json({ error: sErr.message });
+                const mapped = (sRows || []).map((r) => ({
+                    id: r.id,
+                    userId: r.userId,
+                    type: 'charge',
+                    amount: Number(r.revenue) || 0,
+                    timestamp: r.timestamp,
+                    items: r.items,
+                    note: 'POS Tab Charge'
+                }));
+                res.json({ message: "success", data: mapped });
+            });
+        }
+        res.json({ message: "success", data: rows || [] });
     });
 });
 
@@ -420,13 +543,45 @@ app.post('/api/sales', (req, res) => {
 
     db.run(sql, params, function (err) {
         if (err) return res.status(500).json({ error: err.message });
+
+        if (userId && userId !== 'null') {
+            const ts = timestamp || new Date().toISOString();
+            const amt = Number(revenue) || 0;
+            db.run(
+                `INSERT OR IGNORE INTO customer_ledger (id, userId, type, amount, balanceAfter, timestamp, items, note)
+                 VALUES (?, ?, 'charge', ?, NULL, ?, ?, 'POS Tab Charge')`,
+                [`CHG-${id}`, userId, amt, ts, JSON.stringify(items || [])]
+            );
+        }
+
         res.json({ message: "success", id: id });
     });
 });
 
 // ==========================================
-// 4. DAILY HISTORY & END-OF-DAY API ROUTES
+// 4. SHIFT METADATA & DAILY HISTORY ROUTES
 // ==========================================
+
+app.get('/api/shift', (req, res) => {
+    db.get(`SELECT id, lastClearedAt FROM shift_meta WHERE id = 1`, [], (err, row) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json({ message: "success", data: row || { id: 1, lastClearedAt: null } });
+    });
+});
+
+app.post('/api/shift/clear', (req, res) => {
+    const clearedAt = String(req.body?.clearedAt || new Date().toISOString());
+
+    db.run(
+        `INSERT INTO shift_meta (id, lastClearedAt) VALUES (1, ?)
+         ON CONFLICT(id) DO UPDATE SET lastClearedAt = excluded.lastClearedAt`,
+        [clearedAt],
+        function (err) {
+            if (err) return res.status(500).json({ error: err.message });
+            res.json({ message: "success", lastClearedAt: clearedAt });
+        }
+    );
+});
 
 app.get('/api/daily-history', (req, res) => {
     const sql = `SELECT * FROM daily_history ORDER BY dayNumber ASC`;
@@ -439,7 +594,7 @@ app.get('/api/daily-history', (req, res) => {
 app.post('/api/daily-history', (req, res) => {
     const { dayNumber, date, totalSalesCount, revenue, profit } = req.body;
     const sql = `INSERT INTO daily_history (dayNumber, date, totalSalesCount, revenue, profit) VALUES (?, ?, ?, ?, ?)`;
-    db.run(sql, [dayNumber, date, totalSalesCount, revenue, profit], function(err) {
+    db.run(sql, [dayNumber, date, totalSalesCount, revenue, profit], function (err) {
         if (err) return res.status(500).json({ error: err.message });
         res.json({ message: "success" });
     });
@@ -448,7 +603,7 @@ app.post('/api/daily-history', (req, res) => {
 // Clear active shift sales upon End-Of-Day
 app.delete('/api/sales/clear', (req, res) => {
     const sql = `DELETE FROM sales`;
-    db.run(sql, [], function(err) {
+    db.run(sql, [], function (err) {
         if (err) return res.status(500).json({ error: err.message });
         res.json({ message: "success" });
     });

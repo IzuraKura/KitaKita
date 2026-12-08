@@ -42,13 +42,15 @@
                 return;
             }
 
-            const confirmed = await window.confirmModal({
-                title: 'Sign Out?',
-                message: 'Are you sure you want to end your current session and return to the login screen?',
-                confirmText: 'Yes, Sign Out',
-                cancelText: 'Cancel',
-                danger: true
-            });
+            const confirmed = typeof window.confirmModal === 'function'
+                ? await window.confirmModal({
+                    title: 'Sign Out?',
+                    message: 'Are you sure you want to end your current session and return to the login screen?',
+                    confirmText: 'Yes, Sign Out',
+                    cancelText: 'Cancel',
+                    danger: true
+                })
+                : window.confirm('Are you sure you want to end your current session and return to the login screen?');
 
             if (confirmed) {
                 clearSessionAndLogout();

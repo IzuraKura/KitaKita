@@ -705,12 +705,20 @@ function renderSalesLedger(sales) {
     }
 
     tbody.innerHTML = sales.slice().reverse().map(sale => {
-        const timeFormatted = new Date(sale.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const dt = new Date(sale.timestamp);
+        const timeFormatted = Number.isNaN(dt.getTime())
+            ? String(sale.timestamp || '')
+            : dt.toLocaleString('en-PH', {
+                month: 'short',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
         const isAccount = sale.userId && sale.userId !== 'null';
 
         return `
             <tr>
-                <td><code>#${sale.id.slice(-6)}</code></td>
+                <td><code>#${String(sale.id || '').slice(-6)}</code></td>
                 <td>${timeFormatted}</td>
                 <td><strong>${peso(sale.revenue)}</strong></td>
                 <td class="text-accent">+${peso(sale.profit)}</td>

@@ -102,7 +102,6 @@ async function initAccountsPage() {
 
     const searchInput = document.getElementById('account-search');
 
-    // Modal toggles for Registration
     const openAccountModal = () => accountModal?.classList.add('active');
     const closeAccountModal = () => {
         accountModal?.classList.remove('active');
@@ -113,7 +112,6 @@ async function initAccountsPage() {
     if (closeAccountBtn) closeAccountBtn.addEventListener('click', closeAccountModal);
     if (cancelAccountBtn) cancelAccountBtn.addEventListener('click', closeAccountModal);
 
-    // Modal toggles for Payment / Settlement
     const closePaymentModal = () => {
         paymentModal?.classList.remove('active');
         paymentForm?.reset();
@@ -122,7 +120,6 @@ async function initAccountsPage() {
     if (closePaymentBtn) closePaymentBtn.addEventListener('click', closePaymentModal);
     if (cancelPaymentBtn) cancelPaymentBtn.addEventListener('click', closePaymentModal);
 
-    // Modal toggles for Reset Password
     const closeResetModal = () => {
         resetModal?.classList.remove('active');
         resetForm?.reset();
@@ -131,7 +128,6 @@ async function initAccountsPage() {
     if (closeResetBtn) closeResetBtn.addEventListener('click', closeResetModal);
     if (cancelResetBtn) cancelResetBtn.addEventListener('click', closeResetModal);
 
-    // Handle New Account Registration (KK-XXXX ID, 0 initial balance, [lastname]123 fallback password)
     if (accountForm) {
         accountForm.addEventListener('submit', async (e) => {
             e.preventDefault();
@@ -182,7 +178,6 @@ async function initAccountsPage() {
         });
     }
 
-    // Handle Utang Payment / Settlement
     if (paymentForm) {
         paymentForm.addEventListener('submit', async (e) => {
             e.preventDefault();
@@ -190,10 +185,17 @@ async function initAccountsPage() {
             const userId = document.getElementById('pay-account-id').value;
             const payAmount = parseFloat(document.getElementById('pay-amount').value) || 0;
 
+            if (payAmount <= 0) {
+                showToast('Enter a payment amount greater than ₱0.00.', 'warning');
+                return;
+            }
+
             const user = cachedUsers.find(u => u.id === userId);
             if (!user) return;
 
-            const newBalance = Math.max(0, (Number(user.balance) || 0) - payAmount);
+            const currentBalance = Number(user.balance) || 0;
+            const appliedAmount = Math.min(currentBalance, payAmount);
+            const newBalance = Math.max(0, currentBalance - payAmount);
 
             try {
                 const response = await fetch(`${API_USERS}/balance`, {
@@ -204,7 +206,7 @@ async function initAccountsPage() {
 
                 const result = await response.json();
                 if (result.message === 'success') {
-                    showToast(`Payment of ${peso(payAmount)} recorded for ${user.full_name}!`, 'success');
+                    showToast(`Payment of ${peso(appliedAmount)} recorded for ${user.full_name}!`, 'success');
                     closePaymentModal();
                     await renderAccountsTable();
                 }
@@ -215,7 +217,6 @@ async function initAccountsPage() {
         });
     }
 
-    // Handle Password Reset
     if (resetForm) {
         resetForm.addEventListener('submit', async (e) => {
             e.preventDefault();
@@ -262,7 +263,6 @@ async function renderAccountsTable() {
     const searchVal = document.getElementById('account-search')?.value.toLowerCase() || '';
     const users = await fetchUsers();
 
-    // Filter only customer accounts for the ledger table
     const customers = users.filter(
         u => u.role === 'customer' && String(u.full_name || '').toLowerCase().includes(searchVal)
     );
@@ -369,7 +369,6 @@ async function deleteAccount(id) {
     }
 }
 
-// Attach globally for inline HTML template triggers
 window.openPaymentModal = openPaymentModal;
 window.openResetPasswordModal = openResetPasswordModal;
 window.deleteAccount = deleteAccount;

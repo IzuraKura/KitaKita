@@ -5,7 +5,6 @@
 const API_INVENTORY = 'http://localhost:3000/api/inventory';
 const API_SALES = 'http://localhost:3000/api/sales';
 const API_USERS = 'http://localhost:3000/api/users';
-const API_HISTORY = 'http://localhost:3000/api/daily-history';
 
 let cart = [];
 let activePOSCategory = 'all';
@@ -15,7 +14,7 @@ let cachedUsers = [];
 /* --- Toast Notifications --- */
 function showToast(message, type = 'success') {
     let container = document.getElementById('toast-container');
-    
+
     if (!container) {
         container = document.createElement('div');
         container.id = 'toast-container';
@@ -40,7 +39,6 @@ function showToast(message, type = 'success') {
 /* --- Global Initialization --- */
 document.addEventListener('DOMContentLoaded', () => {
     initSidebar();
-    initEndDayControls();
     if (document.getElementById('pos-product-grid')) {
         initPOSPage();
     }
@@ -49,82 +47,12 @@ document.addEventListener('DOMContentLoaded', () => {
 function initSidebar() {
     const sidebar = document.getElementById('sidebar');
     const sidebarToggle = document.getElementById('sidebar-toggle');
-    
+
     if (sidebarToggle && sidebar) {
         sidebarToggle.addEventListener('click', () => {
             sidebar.classList.toggle('collapsed');
         });
     }
-}
-
-/* --- End-Of-Day System --- */
-function initEndDayControls() {
-    const endDayBtn = document.getElementById('end-day-btn');
-    const modal = document.getElementById('end-day-modal');
-    const cancelBtn = document.getElementById('cancel-end-day-btn');
-    const confirmBtn = document.getElementById('confirm-end-day-btn');
-
-    if (!endDayBtn || !modal || !cancelBtn || !confirmBtn) return;
-
-    endDayBtn.addEventListener('click', () => modal.classList.add('active'));
-    cancelBtn.addEventListener('click', () => modal.classList.remove('active'));
-
-    modal.addEventListener('click', (e) => {
-        if (e.target === modal) modal.classList.remove('active');
-    });
-
-    confirmBtn.addEventListener('click', async () => {
-        confirmBtn.disabled = true;
-        try {
-            const [salesRes, historyRes] = await Promise.all([
-                fetch(API_SALES),
-                fetch(API_HISTORY)
-            ]);
-
-            const salesJson = await salesRes.json().catch(() => ({}));
-            const historyJson = await historyRes.json().catch(() => ({}));
-
-            const currentSales = salesJson.data || [];
-            const dailyHistory = historyJson.data || [];
-
-            if (currentSales.length === 0) {
-                showToast('No sales recorded today to summarize!', 'warning');
-                modal.classList.remove('active');
-                return;
-            }
-
-            const totalRevenue = currentSales.reduce((sum, s) => sum + Number(s.revenue || 0), 0);
-            const totalProfit = currentSales.reduce((sum, s) => sum + Number(s.profit || 0), 0);
-
-            const dayRecord = {
-                dayNumber: dailyHistory.length + 1,
-                date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-                totalSalesCount: currentSales.length,
-                revenue: totalRevenue,
-                profit: totalProfit
-            };
-
-            const saveRes = await fetch(API_HISTORY, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(dayRecord)
-            });
-            if (!saveRes.ok) throw new Error('Failed to archive daily history.');
-
-            const clearRes = await fetch(`${API_SALES}/clear`, {
-                method: 'DELETE'
-            });
-            if (!clearRes.ok) throw new Error('Failed to reset active sales.');
-
-            modal.classList.remove('active');
-            showToast(`Day #${dayRecord.dayNumber} closed! ${peso(totalRevenue)} archived.`, 'success');
-        } catch (error) {
-            console.error('Error closing day:', error);
-            showToast('Failed to close day on server.', 'danger');
-        } finally {
-            confirmBtn.disabled = false;
-        }
-    });
 }
 
 /* --- Fetch Helpers from SQLite --- */
@@ -197,16 +125,14 @@ async function renderPOSGrid() {
     const grid = document.getElementById('pos-product-grid');
     if (!grid) return;
 
-    // Refresh inventory data before rendering grid
     const inventory = await fetchInventory();
     const searchVal = document.getElementById('pos-search')?.value.toLowerCase() || '';
-    
+
     const filteredInventory = inventory.filter(item => {
-        // SQLite stores trackStock as 1 (true) or 0 (false)
         const isAvailable = item.trackStock === 0 || item.stock > 0;
         const matchesSearch = item.name.toLowerCase().includes(searchVal);
         const matchesCategory = activePOSCategory === 'all' || item.category === activePOSCategory;
-        
+
         return isAvailable && matchesSearch && matchesCategory;
     });
 
@@ -269,13 +195,21 @@ function setupCustomPriceModal() {
     };
 }
 
+function getMaxAvailableQty(item) {
+    if (!item || item.trackStock === 0) return Infinity;
+    const latestInv = cachedInventory.find(i => String(i.id) === String(item.id));
+    const maxStock = latestInv ? Number(latestInv.stock) : Number(item.stock);
+    return Number.isFinite(maxStock) ? Math.max(0, maxStock) : Infinity;
+}
+
 function addToCart(itemId) {
     const product = cachedInventory.find(i => i.id === itemId);
     if (!product) return;
 
     const cartItem = cart.find(c => c.id === itemId);
     if (cartItem) {
-        if (product.trackStock === 0 || cartItem.qty < product.stock) {
+        const maxQty = getMaxAvailableQty(cartItem);
+        if (cartItem.qty < maxQty) {
             cartItem.qty += 1;
         } else {
             showToast('Stock limit reached for this item.', 'warning');
@@ -293,6 +227,34 @@ function addToCart(itemId) {
         });
     }
 
+    renderCart();
+}
+
+function updateCartQty(itemId, delta) {
+    const index = cart.findIndex(c => String(c.id) === String(itemId));
+    if (index === -1) return;
+
+    const item = cart[index];
+    const nextQty = item.qty + delta;
+
+    if (nextQty <= 0) {
+        cart.splice(index, 1);
+        renderCart();
+        return;
+    }
+
+    const maxQty = getMaxAvailableQty(item);
+    if (nextQty > maxQty) {
+        showToast(`Only ${commas(maxQty)} in stock for ${item.name}.`, 'warning');
+        return;
+    }
+
+    item.qty = nextQty;
+    renderCart();
+}
+
+function removeCartItem(itemId) {
+    cart = cart.filter(c => String(c.id) !== String(itemId));
     renderCart();
 }
 
@@ -316,13 +278,35 @@ function renderCart() {
     cartList.innerHTML = cart.map(item => {
         const itemTotal = item.price * item.qty;
         subtotal += itemTotal;
+        const maxQty = getMaxAvailableQty(item);
+        const atMax = item.qty >= maxQty;
+        const catTag = item.category ? `<span class="order-line-tag">${item.category}</span>` : '';
+
         return `
-            <li class="cart-item">
-                <div>
-                    <strong>${item.name}</strong>
-                    <p class="text-muted" style="font-size: 0.8rem;">${peso(item.price)} x ${commas(item.qty)}</p>
+            <li class="order-line">
+                <div class="order-line-top">
+                    <span class="order-line-name" title="${item.name}">${item.name}</span>
+                    ${catTag}
                 </div>
-                <strong>${peso(itemTotal)}</strong>
+
+                <div class="order-line-bottom">
+                    <span class="order-line-sub">${peso(item.price)}</span>
+
+                    <div class="order-line-actions">
+                        <div class="qty-control">
+                            <button type="button" class="qty-btn" onclick="updateCartQty('${item.id}', -1)" title="Decrease quantity">−</button>
+                            <span class="qty-value">${commas(item.qty)}</span>
+                            <button type="button" class="qty-btn" onclick="updateCartQty('${item.id}', 1)" ${atMax ? 'disabled' : ''} title="Increase quantity">+</button>
+                        </div>
+
+                        <button type="button" class="order-remove-btn" onclick="removeCartItem('${item.id}')" title="Remove item" aria-label="Remove ${item.name}">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="3 6 5 6 21 6"/>
+                                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
             </li>`;
     }).join('');
 
@@ -337,7 +321,6 @@ async function processCheckout() {
     const customerSelect = document.getElementById('pos-customer-select');
     const selectedUserId = customerSelect ? customerSelect.value : 'walkin';
 
-    // Pre-calculate cart totals BEFORE touching inventory or database
     let totalRevenue = 0;
     let totalCost = 0;
     for (const cartItem of cart) {
@@ -345,7 +328,6 @@ async function processCheckout() {
         totalCost += (cartItem.cost || 0) * cartItem.qty;
     }
 
-    // 0. UTANG CREDIT LIMIT & FREEZE CHECK (Runs before any DB changes)
     let targetUser = null;
     if (selectedUserId !== 'walkin') {
         targetUser = cachedUsers.find(u => u.id === selectedUserId);
@@ -358,18 +340,16 @@ async function processCheckout() {
                     `UTANG FROZEN: ${targetUser.full_name}'s balance (${peso(currentBalance)}) + order (${peso(totalRevenue)}) exceeds the ${peso(MAX_UTANG_LIMIT)} limit!`,
                     'danger'
                 );
-                return; // Stop checkout completely—no stock deducted, no sale logged
+                return;
             }
         }
     }
 
-    // 1. Deduct stock from SQLite inventory for tracked items
     for (const cartItem of cart) {
         const invItem = cachedInventory.find(i => i.id === cartItem.id);
         if (invItem && invItem.trackStock !== 0) {
             invItem.stock = Math.max(0, invItem.stock - cartItem.qty);
-            
-            // Send updated stock back to server
+
             await fetch(API_INVENTORY, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -378,7 +358,6 @@ async function processCheckout() {
         }
     }
 
-    // 2. If a registered user account was selected, update their utang balance
     if (targetUser) {
         const newBalance = (Number(targetUser.balance) || 0) + totalRevenue;
         await fetch(`${API_USERS}/balance`, {
@@ -388,7 +367,6 @@ async function processCheckout() {
         });
     }
 
-    // 3. Record the sale in the SQLite sales table
     const saleRecord = {
         id: Date.now().toString(),
         timestamp: new Date().toISOString(),
@@ -417,18 +395,15 @@ async function processCheckout() {
     }
 }
 
-// Load registered user accounts into the POS customer dropdown
 async function loadPOSAccounts() {
     const select = document.getElementById('pos-customer-select');
     if (!select) return;
 
     const users = await fetchUsers();
-    
-    // Filter to only show customer role accounts (or all accounts)
     const customerAccounts = users.filter(u => u.role === 'customer');
 
     let optionsHtml = `<option value="walkin">Walk-in Customer (General Cash)</option>`;
-    
+
     customerAccounts.forEach(acc => {
         const isFrozen = (Number(acc.balance) || 0) >= MAX_UTANG_LIMIT;
         const freezeTag = isFrozen ? ' [FROZEN - LIMIT REACHED]' : '';
@@ -438,5 +413,6 @@ async function loadPOSAccounts() {
     select.innerHTML = optionsHtml;
 }
 
-// Attach globally for template triggers
 window.addToCart = addToCart;
+window.updateCartQty = updateCartQty;
+window.removeCartItem = removeCartItem;

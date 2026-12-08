@@ -16,6 +16,9 @@
 
             <div class="customer-topbar-actions">
                 <span id="customer-header-user" class="customer-user-pill">Loading...</span>
+                <button type="button" id="customer-change-pass-btn" class="customer-btn-secondary">
+                    Change Password
+                </button>
                 <button type="button" id="customer-refresh-btn" class="customer-btn-secondary">
                     Refresh
                 </button>
@@ -27,11 +30,16 @@
     </header>
 
     <main class="customer-container">
-        <!-- Welcome & Account Summary -->
+        <!-- Welcome & Account Info Strip -->
         <section class="customer-welcome-row">
             <div>
                 <h1 id="customer-welcome-title">Welcome back</h1>
-                <p id="customer-welcome-sub">View your current store tab balance and itemized purchase history.</p>
+                <p id="customer-welcome-sub">View your store tab balance, credit status, and full ledger history across days.</p>
+            </div>
+            <div class="customer-account-meta" id="customer-account-meta" style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+                <span class="badge badge-neutral" id="customer-id-badge">ID: —</span>
+                <span class="badge badge-success" id="customer-status-badge">Good Standing</span>
+                <span class="text-muted" style="font-size: 0.8rem;" id="customer-last-synced">Synced: —</span>
             </div>
         </section>
 
@@ -46,25 +54,105 @@
             <article class="customer-stat-card">
                 <span class="customer-stat-label">Recorded Transactions</span>
                 <div id="customer-tx-count" class="customer-stat-value">0</div>
-                <span class="customer-stat-note">Total orders linked to your account</span>
+                <span id="customer-tx-breakdown" class="customer-stat-note">All-time charges &amp; payments</span>
             </article>
 
             <article class="customer-stat-card">
                 <span class="customer-stat-label">Total Purchased</span>
                 <div id="customer-total-spent" class="customer-stat-value">₱0.00</div>
-                <span class="customer-stat-note">Cumulative item total across history</span>
+                <span id="customer-credit-room" class="customer-stat-note">Cumulative tab &amp; purchase total</span>
             </article>
+        </section>
+
+        <!-- Date Filter (Analytics Style) -->
+        <section class="card analytics-filter-card" aria-label="Customer History Date Filter" style="margin-bottom: 20px;">
+            <div class="analytics-tab-bar" role="tablist">
+                <button type="button" class="btn-primary analytics-mode-btn active" data-mode="all">All Time</button>
+                <button type="button" class="btn-secondary analytics-mode-btn" data-mode="week">Week</button>
+                <button type="button" class="btn-secondary analytics-mode-btn" data-mode="month">Month</button>
+                <button type="button" class="btn-secondary analytics-mode-btn" data-mode="range">Date Range</button>
+                <button type="button" class="btn-secondary analytics-mode-btn" data-mode="date">Specific Date</button>
+                <span id="customer-filter-summary" class="analytics-active-label">Showing: All Time</span>
+            </div>
+
+            <!-- Week Picker -->
+            <div id="panel-week" class="analytics-panel" style="display: none;">
+                <div class="analytics-field">
+                    <label for="customer-week-select">Week</label>
+                    <select id="customer-week-select" class="analytics-date-input"></select>
+                    <select id="customer-week-year-select" class="analytics-date-input"></select>
+                </div>
+                <button type="button" class="btn-primary" id="apply-week-btn">Apply Week</button>
+            </div>
+
+            <!-- Month Picker -->
+            <div id="panel-month" class="analytics-panel" style="display: none;">
+                <div class="analytics-field">
+                    <label for="customer-month-select">Month</label>
+                    <select id="customer-month-select" class="analytics-date-input">
+                        <option value="01">January</option>
+                        <option value="02">February</option>
+                        <option value="03">March</option>
+                        <option value="04">April</option>
+                        <option value="05">May</option>
+                        <option value="06">June</option>
+                        <option value="07">July</option>
+                        <option value="08">August</option>
+                        <option value="09">September</option>
+                        <option value="10">October</option>
+                        <option value="11">November</option>
+                        <option value="12">December</option>
+                    </select>
+                    <select id="customer-year-select" class="analytics-date-input"></select>
+                </div>
+                <button type="button" class="btn-primary" id="apply-month-btn">Apply Month</button>
+            </div>
+
+            <!-- Date Range Picker -->
+            <div id="panel-range" class="analytics-panel" style="display: none;">
+                <div class="analytics-field">
+                    <label>Range</label>
+                    <div class="picker-trigger-wrap" data-picker="range">
+                        <button type="button" class="picker-trigger-btn" id="range-picker-trigger" style="min-width: 230px;">
+                            <span id="range-picker-label">Select start &amp; end date</span>
+                            <span>📅</span>
+                        </button>
+                        <div class="custom-calendar-popover" id="range-calendar-popover"></div>
+                    </div>
+                </div>
+                <button type="button" class="btn-primary" id="apply-range-btn">Apply Range</button>
+            </div>
+
+            <!-- Specific Date Picker -->
+            <div id="panel-date" class="analytics-panel" style="display: none;">
+                <div class="analytics-field">
+                    <label>Date</label>
+                    <div class="picker-trigger-wrap" data-picker="date">
+                        <button type="button" class="picker-trigger-btn" id="date-picker-trigger">
+                            <span id="date-picker-label">Select date</span>
+                            <span>📅</span>
+                        </button>
+                        <div class="custom-calendar-popover" id="date-calendar-popover"></div>
+                    </div>
+                </div>
+                <button type="button" class="btn-primary" id="apply-date-btn">Apply Date</button>
+            </div>
         </section>
 
         <!-- Purchase & Tab History -->
         <section class="customer-history-panel" aria-label="Purchase History">
             <div class="customer-history-header">
                 <div>
-                    <h2>Purchase &amp; Tab History</h2>
-                    <p>Itemized transactions charged or recorded on your account.</p>
+                    <h2>Purchase &amp; Tab Ledger</h2>
+                    <p>Persistent charges and payments across shifts</p>
                 </div>
 
-                <div class="customer-history-controls">
+                <div class="customer-history-controls" style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+                    <div style="display: flex; gap: 6px;" id="customer-type-filters">
+                        <button type="button" class="btn-primary customer-type-btn active" data-type="all">All</button>
+                        <button type="button" class="btn-secondary customer-type-btn" data-type="charge">Charges</button>
+                        <button type="button" class="btn-secondary customer-type-btn" data-type="payment">Payments</button>
+                    </div>
                     <input
                         type="search"
                         id="customer-search-input"
@@ -83,6 +171,35 @@
         </section>
     </main>
 
+    <!-- Change Password Modal -->
+    <div class="modal-overlay" id="change-password-modal">
+        <div class="card modal-card" style="max-width: 400px;">
+            <div class="card-header">
+                <h3>Change Password</h3>
+                <button type="button" class="btn-icon" id="close-change-pass-btn">✕</button>
+            </div>
+            <form id="change-password-form" style="display: flex; flex-direction: column; gap: 14px; margin-top: 16px;">
+                <div>
+                    <label class="text-muted" style="font-size: 0.85rem; display: block; margin-bottom: 6px;">Current Password</label>
+                    <input type="password" id="cp-current-password" class="form-control" required placeholder="Enter current password">
+                </div>
+                <div>
+                    <label class="text-muted" style="font-size: 0.85rem; display: block; margin-bottom: 6px;">New Password</label>
+                    <input type="password" id="cp-new-password" class="form-control" required minlength="4" placeholder="At least 4 characters">
+                </div>
+                <div>
+                    <label class="text-muted" style="font-size: 0.85rem; display: block; margin-bottom: 6px;">Confirm New Password</label>
+                    <input type="password" id="cp-confirm-password" class="form-control" required minlength="4" placeholder="Re-enter new password">
+                </div>
+                <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px;">
+                    <button type="button" class="btn-secondary" id="cancel-change-pass-btn">Cancel</button>
+                    <button type="submit" class="btn-primary">Update Password</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Sign Out / Confirmation Modal -->
     <div class="modal-overlay" id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
         <div class="card modal-card confirm-modal-card">
             <div class="modal-header">

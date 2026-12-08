@@ -96,7 +96,9 @@ window.confirmModal = confirmModal;
 
         const toast = document.createElement('div');
         toast.className = `toast toast-${type}`;
-        toast.innerHTML = `<span>${message}</span>`;
+        const span = document.createElement('span');
+        span.textContent = message;
+        toast.appendChild(span);
         container.appendChild(toast);
 
         setTimeout(() => toast.classList.add('show'), 10);
@@ -107,23 +109,23 @@ window.confirmModal = confirmModal;
     }
 
     function ensureEndDayModal() {
-        let modal = document.getElementById('end-day-modal');
-        if (modal) return modal;
+        const existing = document.getElementById('end-day-modal');
+        if (existing) existing.remove();
 
-        modal = document.createElement('div');
+        const modal = document.createElement('div');
         modal.className = 'modal-overlay';
         modal.id = 'end-day-modal';
         modal.innerHTML = `
             <div class="card modal-card" style="max-width: 420px; text-align: center;">
                 <div class="card-header" style="justify-content: center; border: none; padding-bottom: 0;">
-                    <h3 class="text-danger">Close Daily Register?</h3>
+                    <h3 class="text-danger">Clear Shift Register?</h3>
                 </div>
                 <p class="text-muted" style="margin: 16px 0;">
-                    This will summarize today's revenue, archive today's transactions into daily history, and reset your active register for the next business day.
+                    This logs a shift summary to daily history and resets your active register display. Calendar-based analytics and customer records remain intact.
                 </p>
                 <div style="display: flex; gap: 12px; justify-content: center;">
                     <button type="button" class="btn-secondary" id="cancel-end-day-btn">Cancel</button>
-                    <button type="button" class="btn-primary" id="confirm-end-day-btn" style="background: var(--danger);">Yes, Close Business Day</button>
+                    <button type="button" class="btn-primary" id="confirm-end-day-btn" style="background: var(--danger);">Yes, Clear Shift</button>
                 </div>
             </div>
         `;
@@ -136,30 +138,40 @@ window.confirmModal = confirmModal;
         if (confirmBtn) confirmBtn.disabled = true;
 
         try {
-            const [salesRes, historyRes] = await Promise.all([
+            const [salesRes, historyRes, shiftRes] = await Promise.all([
                 fetch(`${END_DAY_API_BASE}/sales`),
-                fetch(`${END_DAY_API_BASE}/daily-history`)
+                fetch(`${END_DAY_API_BASE}/daily-history`),
+                fetch(`${END_DAY_API_BASE}/shift`)
             ]);
 
             const salesJson = await salesRes.json().catch(() => ({}));
             const historyJson = await historyRes.json().catch(() => ({}));
+            const shiftJson = await shiftRes.json().catch(() => ({}));
 
-            const currentSales = salesJson.data || [];
+            const allSales = salesJson.data || [];
             const dailyHistory = historyJson.data || [];
+            const lastClearedAt = shiftJson.data?.lastClearedAt || null;
+            const lastClearedMs = lastClearedAt ? new Date(lastClearedAt).getTime() : -Infinity;
 
-            if (currentSales.length === 0) {
-                endDayToast('No sales recorded today to summarize!', 'warning');
+            const activeSales = allSales.filter((s) => {
+                if (!Number.isFinite(lastClearedMs)) return true;
+                const ts = new Date(s.timestamp).getTime();
+                return Number.isNaN(ts) || ts > lastClearedMs;
+            });
+
+            if (activeSales.length === 0) {
+                endDayToast('No active shift sales to summarize!', 'warning');
                 modal.classList.remove('active');
                 return;
             }
 
-            const totalRevenue = currentSales.reduce((sum, s) => sum + Number(s.revenue || 0), 0);
-            const totalProfit = currentSales.reduce((sum, s) => sum + Number(s.profit || 0), 0);
+            const totalRevenue = activeSales.reduce((sum, s) => sum + Number(s.revenue || 0), 0);
+            const totalProfit = activeSales.reduce((sum, s) => sum + Number(s.profit || 0), 0);
 
             const dayRecord = {
                 dayNumber: dailyHistory.length + 1,
                 date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-                totalSalesCount: currentSales.length,
+                totalSalesCount: activeSales.length,
                 revenue: totalRevenue,
                 profit: totalProfit
             };
@@ -169,22 +181,24 @@ window.confirmModal = confirmModal;
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(dayRecord)
             });
-            if (!saveRes.ok) throw new Error('Failed to archive daily history.');
+            if (!saveRes.ok) throw new Error('Failed to archive shift summary.');
 
-            const clearRes = await fetch(`${END_DAY_API_BASE}/sales/clear`, {
-                method: 'DELETE'
+            const clearRes = await fetch(`${END_DAY_API_BASE}/shift/clear`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ clearedAt: new Date().toISOString() })
             });
-            if (!clearRes.ok) throw new Error('Failed to reset active sales.');
+            if (!clearRes.ok) throw new Error('Failed to clear shift on server.');
 
             modal.classList.remove('active');
-            endDayToast(`Day #${dayRecord.dayNumber} closed! ${peso(totalRevenue)} archived.`, 'success');
+            endDayToast(`Shift cleared! ${peso(totalRevenue)} saved to daily history.`, 'success');
 
             if (typeof window.initDashboard === 'function' && document.getElementById('revenueChart')) {
                 window.initDashboard();
             }
         } catch (err) {
-            console.error('Error closing day:', err);
-            endDayToast('Failed to close day on server.', 'danger');
+            console.error('Error clearing shift:', err);
+            endDayToast('Failed to clear shift on server.', 'danger');
         } finally {
             if (confirmBtn) confirmBtn.disabled = false;
         }

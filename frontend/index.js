@@ -5,11 +5,12 @@
 const API_INVENTORY = 'http://localhost:3000/api/inventory';
 const API_SALES = 'http://localhost:3000/api/sales';
 const API_HISTORY = 'http://localhost:3000/api/daily-history';
+const API_SHIFT = 'http://localhost:3000/api/shift';
 
 /* --- Toast Notifications --- */
 function showToast(message, type = 'success') {
     let container = document.getElementById('toast-container');
-    
+
     if (!container) {
         container = document.createElement('div');
         container.id = 'toast-container';
@@ -42,7 +43,7 @@ document.addEventListener('DOMContentLoaded', () => {
 function initSidebar() {
     const sidebar = document.getElementById('sidebar');
     const sidebarToggle = document.getElementById('sidebar-toggle');
-    
+
     if (sidebarToggle && sidebar) {
         sidebarToggle.addEventListener('click', () => {
             sidebar.classList.toggle('collapsed');
@@ -50,30 +51,40 @@ function initSidebar() {
     }
 }
 
-/* --- Dashboard & End-Of-Day System --- */
+/* --- Dashboard & Shift Register System --- */
 let activeChart = null;
 
 async function initDashboard() {
     try {
         // Fetch all required data concurrently from SQLite backend
-        const [invRes, salesRes, historyRes] = await Promise.all([
+        const [invRes, salesRes, historyRes, shiftRes] = await Promise.all([
             fetch(API_INVENTORY),
             fetch(API_SALES),
-            fetch(API_HISTORY)
+            fetch(API_HISTORY),
+            fetch(API_SHIFT)
         ]);
 
         const invData = await invRes.json();
         const salesData = await salesRes.json();
         const historyData = await historyRes.json();
+        const shiftData = await shiftRes.json().catch(() => ({}));
 
         const inventory = invData.data || [];
-        const currentSales = salesData.data || [];
+        const allSales = salesData.data || [];
         const dailyHistory = historyData.data || [];
+        const lastClearedAt = shiftData.data?.lastClearedAt || null;
+        const lastClearedMs = lastClearedAt ? new Date(lastClearedAt).getTime() : -Infinity;
 
-        const totalRevenue = currentSales.reduce((sum, s) => sum + s.revenue, 0);
-        const totalProfit = currentSales.reduce((sum, s) => sum + s.profit, 0);
+        const currentSales = allSales.filter((s) => {
+            if (!Number.isFinite(lastClearedMs)) return true;
+            const ts = new Date(s.timestamp).getTime();
+            return Number.isNaN(ts) || ts > lastClearedMs;
+        });
+
+        const totalRevenue = currentSales.reduce((sum, s) => sum + (Number(s.revenue) || 0), 0);
+        const totalProfit = currentSales.reduce((sum, s) => sum + (Number(s.profit) || 0), 0);
         const trackedItems = inventory.filter(i => i.trackStock !== 0);
-        const totalStockCount = trackedItems.reduce((sum, i) => sum + i.stock, 0);
+        const totalStockCount = trackedItems.reduce((sum, i) => sum + (Number(i.stock) || 0), 0);
         const criticalItems = trackedItems.filter(i => i.stock <= 5);
 
         const marginPercent = totalRevenue > 0 ? ((totalProfit / totalRevenue) * 100).toFixed(1) : '0.0';
@@ -89,7 +100,7 @@ async function initDashboard() {
         const badgeStock = document.getElementById('badge-stock');
 
         if (badgeRevenue) {
-            badgeRevenue.textContent = currentSales.length === 0 ? 'No sales yet today' : `${currentSales.length} Today`;
+            badgeRevenue.textContent = currentSales.length === 0 ? 'Shift clear' : `${currentSales.length} In Shift`;
             badgeRevenue.className = currentSales.length > 0 ? 'badge badge-success' : 'badge badge-neutral';
         }
 
@@ -136,12 +147,12 @@ async function initDashboard() {
         const chartRevenue = dailyHistory.map(d => d.revenue);
         const chartProfit = dailyHistory.map(d => d.profit);
 
-        chartLabels.push(`Day #${dailyHistory.length + 1} (Active)`);
+        chartLabels.push(`Shift #${dailyHistory.length + 1} (Active)`);
         chartRevenue.push(totalRevenue);
         chartProfit.push(totalProfit);
 
         const ctx = document.getElementById('revenueChart').getContext('2d');
-        
+
         if (activeChart) activeChart.destroy();
 
         activeChart = new Chart(ctx, {
@@ -177,6 +188,8 @@ async function initDashboard() {
     }
 }
 
+window.initDashboard = initDashboard;
+
 function setupEndDayControls(nextDayNumber, currentSales) {
     const endDayBtn = document.getElementById('end-day-btn');
     const modal = document.getElementById('end-day-modal');
@@ -186,47 +199,53 @@ function setupEndDayControls(nextDayNumber, currentSales) {
     if (!endDayBtn || !modal) return;
 
     endDayBtn.onclick = () => modal.classList.add('active');
-    cancelBtn.onclick = () => modal.classList.remove('active');
+    if (cancelBtn) cancelBtn.onclick = () => modal.classList.remove('active');
 
-    confirmBtn.onclick = async () => {
-        if (currentSales.length === 0) {
-            showToast('No sales recorded today to summarize!', 'warning');
-            modal.classList.remove('active');
-            return;
-        }
+    if (confirmBtn) {
+        confirmBtn.onclick = async () => {
+            if (currentSales.length === 0) {
+                showToast('No active shift sales to summarize!', 'warning');
+                modal.classList.remove('active');
+                return;
+            }
 
-        const totalRevenue = currentSales.reduce((sum, s) => sum + s.revenue, 0);
-        const totalProfit = currentSales.reduce((sum, s) => sum + s.profit, 0);
+            const totalRevenue = currentSales.reduce((sum, s) => sum + (Number(s.revenue) || 0), 0);
+            const totalProfit = currentSales.reduce((sum, s) => sum + (Number(s.profit) || 0), 0);
 
-        const dayRecord = {
-            dayNumber: nextDayNumber,
-            date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-            totalSalesCount: currentSales.length,
-            revenue: totalRevenue,
-            profit: totalProfit
+            const dayRecord = {
+                dayNumber: nextDayNumber,
+                date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+                totalSalesCount: currentSales.length,
+                revenue: totalRevenue,
+                profit: totalProfit
+            };
+
+            try {
+                // 1. Save shift summary to backend history
+                const histRes = await fetch(API_HISTORY, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(dayRecord)
+                });
+                if (!histRes.ok) throw new Error('Failed to save daily history.');
+
+                // 2. Record shift cutoff in SQLite (preserves sales for calendar analytics)
+                const clearRes = await fetch(`${API_SHIFT}/clear`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ clearedAt: new Date().toISOString() })
+                });
+                if (!clearRes.ok) throw new Error('Failed to clear active shift.');
+
+                modal.classList.remove('active');
+                showToast(`Shift cleared! ${peso(totalRevenue)} saved to daily history.`, 'success');
+
+                // Refresh dashboard
+                initDashboard();
+            } catch (error) {
+                console.error('Error clearing shift:', error);
+                showToast('Failed to clear shift on server.', 'danger');
+            }
         };
-
-        try {
-            // 1. Save day summary to backend history
-            await fetch(API_HISTORY, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(dayRecord)
-            });
-
-            // 2. Clear active shift sales from database
-            await fetch(`${API_SALES}/clear`, {
-                method: 'DELETE'
-            });
-
-            modal.classList.remove('active');
-            showToast(`Day #${dayRecord.dayNumber} closed! ₱${totalRevenue.toFixed(2)} archived.`, 'success');
-
-            // Refresh dashboard
-            initDashboard();
-        } catch (error) {
-            console.error('Error closing day:', error);
-            showToast('Failed to close day on server.', 'danger');
-        }
-    };
+    }
 }
